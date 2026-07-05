@@ -1046,6 +1046,24 @@ describe("pi plan server file browser", () => {
       expect(flattenTree(payload.tree)).toEqual(["docs/visible.md"]);
       expect(payload.workspaceStatus.totals.files).toBe(0);
       expect(payload.workspaceStatus.files).toEqual({});
+
+      writeTempFile(repo, "graphs/plan.json", JSON.stringify({
+        version: 1,
+        id: "plan-graph",
+        title: "Plan graph",
+        nodes: [{ id: "api", label: "API", kind: "service" }],
+        edges: [],
+      }));
+      const graphResponse = await fetch(`${server.url}/api/graph?path=${encodeURIComponent("graphs/plan.json")}`);
+      expect(graphResponse.status).toBe(200);
+      const graphPayload = await graphResponse.json() as { graph: { id: string }; text: string; hash: string; path: string };
+      expect(graphPayload.graph.id).toBe("plan-graph");
+      expect(graphPayload.text).toContain("Plan graph");
+      expect(graphPayload.hash).toStartWith("sha256:");
+      expect(graphPayload.path).toBe("graphs/plan.json");
+
+      const traversalResponse = await fetch(`${server.url}/api/graph?path=${encodeURIComponent("../outside.json")}`);
+      expect(traversalResponse.status).toBe(403);
     } finally {
       server.stop();
     }

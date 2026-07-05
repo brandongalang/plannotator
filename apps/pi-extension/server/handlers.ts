@@ -1,15 +1,19 @@
 /**
  * Shared request handlers reused across plan, review, and annotate servers.
- * handleImageRequest, handleUploadRequest, handleDraftRequest, handleFavicon
+ * handleImageRequest, handleUploadRequest, handleDraftRequest, handleFavicon, handleGraphRequest
  */
 
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { constants, accessSync } from "node:fs";
+import { extname, sep } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import { saveDraft, loadDraft, deleteDraft, getDraftGeneration } from "../generated/draft.js";
 import { FAVICON_SVG } from "../generated/favicon.js";
+import { GraphValidationError, parseGraph } from "../generated/graph-model/parse.js";
+import { hashSourceBytes } from "../generated/source-save-node.js";
 
 import { json, parseBody, send, toWebRequest } from "./helpers";
 import {
@@ -283,4 +287,47 @@ export async function handleSaveNotesRequest(
 		return;
 	}
 	json(res, { ok: true, results });
+}
+
+/** Serve a validated graph JSON sidecar (GET /api/graph?path=). Root-confined; mirrors packages/server/graph-files.ts. */
+export function handleGraphRequest(res: Res, url: URL, rootPath: string): void {
+	const requestedPath = url.searchParams.get("path");
+	if (!requestedPath) {
+		json(res, { error: "Missing graph path", path: "" }, 400);
+		return;
+	}
+
+	if (extname(requestedPath).toLowerCase() !== ".json") {
+		json(res, { error: "Graph path must point to a .json file", path: requestedPath }, 422);
+		return;
+	}
+
+	const root = resolvePath(rootPath);
+	const rootPrefix = root.endsWith(sep) ? root : root + sep;
+	const resolved = resolvePath(root, requestedPath);
+	if (!resolved.startsWith(rootPrefix)) {
+		json(res, { error: "Graph path is outside the project root", path: requestedPath }, 403);
+		return;
+	}
+
+	try {
+		accessSync(resolved, constants.R_OK);
+	} catch {
+		json(res, { error: "Graph file not found", path: requestedPath }, 404);
+		return;
+	}
+
+	try {
+		const bytes = readFileSync(resolved);
+		const text = bytes.toString("utf-8");
+		const graph = parseGraph(text);
+		json(res, { graph, text, hash: hashSourceBytes(bytes), path: requestedPath });
+	} catch (cause: unknown) {
+		if (cause instanceof GraphValidationError) {
+			json(res, { error: `${cause.message} at ${cause.path}`, validationPath: cause.path, path: requestedPath }, 422);
+			return;
+		}
+
+		json(res, { error: "Failed to read graph file", path: requestedPath }, 500);
+	}
 }

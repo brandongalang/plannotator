@@ -8,6 +8,10 @@ export function isMermaidLanguage(language?: string): boolean {
   return getFenceLanguage(language) === 'mermaid';
 }
 
+export function isGraphLanguage(language?: string): boolean {
+  return getFenceLanguage(language) === 'graph';
+}
+
 export function isGraphvizLanguage(language?: string): boolean {
   const normalizedLanguage = getFenceLanguage(language);
   return normalizedLanguage ? GRAPHVIZ_LANGUAGES.has(normalizedLanguage) : false;

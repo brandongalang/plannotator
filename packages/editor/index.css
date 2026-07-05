@@ -7,6 +7,7 @@
 
 /* Tell Tailwind where to scan for classes */
 @source "../ui/components/**/*.tsx";
+@source "../graph-editor/**/*.tsx";
 @source "../ui/hooks/**/*.ts";
 @source "./*.tsx";
 @source "./components/**/*.tsx";

@@ -40,7 +40,7 @@ import { MessagesIcon } from './icons/MessagesIcon';
 import { GraphvizBlock } from './GraphvizBlock';
 import { MermaidBlock } from './MermaidBlock';
 import { getImageSrc } from './ImageThumbnail';
-import { isGraphvizLanguage, isMermaidLanguage } from './diagramLanguages';
+import { isGraphLanguage, isGraphvizLanguage, isMermaidLanguage } from './diagramLanguages';
 import { getIdentity } from '../utils/identity';
 import { type QuickLabel } from '../utils/quickLabels';
 import { DocBadges, type LinkedDocBadgeInfo } from './DocBadges';
@@ -109,6 +109,7 @@ interface ViewerProps {
   onToggleCheckbox?: (blockId: string, checked: boolean) => void;
   checkboxOverrides?: Map<string, boolean>;
   onAskAI?: CommentAskAIHandler;
+  renderGraphBlock?: (block: Block) => React.ReactNode;
 }
 
 export interface ViewerHandle {
@@ -187,6 +188,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(({
   onToggleCheckbox,
   checkboxOverrides,
   onAskAI,
+  renderGraphBlock,
 }, ref) => {
   const [copied, setCopied] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
@@ -663,6 +665,8 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(({
                 </div>
               );
             })()
+          ) : group.block.type === 'code' && isGraphLanguage(group.block.language) && renderGraphBlock ? (
+            <React.Fragment key={group.block.id}>{renderGraphBlock(group.block)}</React.Fragment>
           ) : group.block.type === 'code' && isMermaidLanguage(group.block.language) ? (
             <MermaidBlock key={group.block.id} block={group.block} />
           ) : group.block.type === 'code' && isGraphvizLanguage(group.block.language) ? (

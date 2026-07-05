@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { instance } from '@viz-js/viz';
-import { isGraphvizLanguage, isMermaidLanguage } from './diagramLanguages';
+import { isGraphLanguage, isGraphvizLanguage, isMermaidLanguage } from './diagramLanguages';
 
 describe('diagramLanguages', () => {
   test('matches mermaid fences case-insensitively', () => {
@@ -17,6 +17,15 @@ describe('diagramLanguages', () => {
     expect(isGraphvizLanguage('dot rankdir=LR')).toBe(true);
     expect(isGraphvizLanguage('mermaid')).toBe(false);
     expect(isGraphvizLanguage(undefined)).toBe(false);
+  });
+
+  test('matches graph fences case-insensitively without matching graphviz', () => {
+    expect(isGraphLanguage('graph')).toBe(true);
+    expect(isGraphLanguage('Graph')).toBe(true);
+    expect(isGraphLanguage('graph title=x')).toBe(true);
+    expect(isGraphLanguage('graphviz')).toBe(false);
+    expect(isGraphLanguage('gv')).toBe(false);
+    expect(isGraphLanguage(undefined)).toBe(false);
   });
 
   test('renders a simple dot graph to svg', async () => {

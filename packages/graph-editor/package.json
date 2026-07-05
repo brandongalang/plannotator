@@ -1,0 +1,17 @@
+{
+  "name": "@plannotator/graph-editor",
+  "version": "0.0.1",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./GraphBlock.tsx"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^1",
+    "@plannotator/graph-model": "workspace:*",
+    "@plannotator/ui": "workspace:*",
+    "@xyflow/react": "^12",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  }
+}
