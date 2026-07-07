@@ -5,11 +5,22 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 rm -rf generated
-mkdir -p generated generated/ai/providers
+mkdir -p generated generated/ai/providers generated/graph-model
 
 for f in feedback-templates prompts review-core diff-paths cli-pagination jj-core vcs-core review-args storage draft project pr-types pr-context-live pr-provider pr-stack pr-github pr-gitlab checklist integrations-common repo reference-common favicon code-file resolve-file annotate-reference-roots-node config external-annotation agent-jobs agent-terminal worktree worktree-pool html-to-markdown html-assets html-assets-node url-to-markdown tour guide annotate-args at-reference review-workspace-node review-workspace pfm-reminder improvement-hooks code-nav data-dir semantic-diff-types semantic-diff source-save source-save-node workspace-status open-in-apps review-profiles commit-avatars commit-history; do
   src="../../packages/shared/$f.ts"
   printf '// @generated — DO NOT EDIT. Source: packages/shared/%s.ts\n' "$f" | cat - "$src" > "generated/$f.ts"
+done
+
+for f in types parse fence serialize diff index; do
+  src="../../packages/graph-model/$f.ts"
+  printf '// @generated — DO NOT EDIT. Source: packages/graph-model/%s.ts\n' "$f" | cat - "$src" \
+    | sed 's|from "./types.ts"|from "./types.js"|g' \
+    | sed 's|from "./parse.ts"|from "./parse.js"|g' \
+    | sed 's|from "./serialize.ts"|from "./serialize.js"|g' \
+    | sed 's|from "./diff.ts"|from "./diff.js"|g' \
+    | sed 's|from "./fence.ts"|from "./fence.js"|g' \
+    > "generated/graph-model/$f.ts"
 done
 
 # Vendor review agent modules from packages/server/ — rewrite imports for generated/ layout

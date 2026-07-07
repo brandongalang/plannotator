@@ -3,7 +3,17 @@
 // happy-dom's window/fetch globals break server-oriented tests (cookie-proxy, ipc-server).
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
-if (process.env.DOM_TESTS === '1' && typeof document === 'undefined') {
-  GlobalRegistrator.register();
-  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+export function registerHappyDomForTests(): void {
+  if (process.env.DOM_TESTS === '1' && typeof document === 'undefined') {
+    GlobalRegistrator.register();
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  }
 }
+
+export async function unregisterHappyDomForTests(): Promise<void> {
+  if (GlobalRegistrator.isRegistered) {
+    await GlobalRegistrator.unregister();
+  }
+}
+
+registerHappyDomForTests();

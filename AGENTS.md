@@ -49,7 +49,8 @@ plannotator/
 │       └── extra/                 # EXTRA skills — NOT default-installed (except Kiro); add via `npx skills add backnotprop/plannotator/apps/skills/extra`
 │           ├── plannotator-compound/        # Research analysis agent (map-reduce over denied plans)
 │           ├── plannotator-setup-goal/      # Goal package scaffolder for /goal workflows
-│           └── plannotator-visual-explainer/ # Visual HTML generator (plans, diagrams, PR explainers) with Plannotator theming
+│           ├── plannotator-visual-explainer/ # Visual HTML generator (plans, diagrams, PR explainers) with Plannotator theming
+│           └── plannotator-graphs/          # Architecture/topology sidecar JSON + graph fences for plan review
 ├── packages/
 │   ├── server/                   # Shared server implementation
 │   │   ├── index.ts              # startPlannotatorServer(), handleServerReady()
@@ -80,6 +81,8 @@ plannotator/
 │   │   ├── utils/                # parser.ts, sharing.ts, storage.ts, planSave.ts, agentSwitch.ts, planDiffEngine.ts, planAgentInstructions.ts
 │   │   ├── hooks/                # useAnnotationHighlighter.ts, useSharing.ts, usePlanDiff.ts, useSidebar.ts, useLinkedDoc.ts, useAnnotationDraft.ts, useCodeAnnotationDraft.ts, useArchive.ts
 │   │   └── types.ts
+│   ├── graph-model/              # Graph v1 schema, parse/serialize, diff, graph fence parser
+│   ├── graph-editor/             # GraphBlock (inline) + GraphEditorOverlay (full editor), React Flow canvas
 │   ├── ai/                       # Provider-agnostic AI backbone (providers, sessions, endpoints)
 │   ├── shared/                   # Shared types, utilities, and cross-runtime logic
 │   │   ├── storage.ts            # Plan saving, version history, archive listing (node:fs only)
@@ -299,6 +302,8 @@ During normal plan review, an Archive sidebar tab provides the same browsing via
 | `/api/external-annotations` | POST | Add external annotations (single or batch `{ annotations: [...] }`) |
 | `/api/external-annotations` | PATCH | Update fields on a single annotation (`?id=`) |
 | `/api/external-annotations` | DELETE | Remove by `?id=`, `?source=`, or clear all |
+| `/api/graph`          | GET    | Read graph sidecar JSON (`?path=.plannotator/graphs/foo.json`) → `{ graph, text, hash, path }` |
+| `/api/graph/save`     | POST   | Save graph sidecar (body: `{ path, text, baseHash }`) with conflict detection |
 
 ### Review Server (`packages/server/review.ts`)
 
@@ -378,6 +383,8 @@ During normal plan review, an Archive sidebar tab provides the same browsing via
 | `/api/external-annotations` | POST | Add external annotations (single or batch `{ annotations: [...] }`) |
 | `/api/external-annotations` | PATCH | Update fields on a single annotation (`?id=`) |
 | `/api/external-annotations` | DELETE | Remove by `?id=`, `?source=`, or clear all |
+| `/api/graph`          | GET    | Read graph sidecar JSON (`?path=.plannotator/graphs/foo.json`) → `{ graph, text, hash, path }` |
+| `/api/graph/save`     | POST   | Save graph sidecar (body: `{ path, text, baseHash }`) with conflict detection |
 
 All servers use random ports locally or fixed port (`19432`) in remote mode.
 
@@ -389,6 +396,22 @@ All servers use random ports locally or fixed port (`19432`) in remote mode.
 | `/api/paste/:id`      | GET    | Retrieve stored compressed data            |
 
 Runs as a separate service on port `19433` (self-hosted) or as a Cloudflare Worker (hosted).
+
+## Graph Review
+
+Architecture and topology proposals can live as sidecar JSON under `.plannotator/graphs/<id>.json`. Plans reference them with a `graph` fence (not inline JSON):
+
+```graph
+path: .plannotator/graphs/checkout-platform.json
+```
+
+The plan and annotate UIs render these inline (`GraphBlock`) and open a full editor overlay (`GraphEditorOverlay`) for reviewer edits. Shape + color convey category; node labels carry specifics. The editor palette uses four MECE shapes: **Activity** (`service`), **Store** (`store`), **Boundary** (`external`), **Decision** (`decision`). Legacy kinds (`process`, `queue`, `manual`, `document`, `terminator`, etc.) still render with distinct colors but map onto those four silhouettes.
+
+**Agent authoring:** read the `plannotator-graphs` extra skill (`apps/skills/extra/plannotator-graphs/SKILL.md`) for the v1 schema, stable-ID rules, and review contract.
+
+**Feedback:** plan deny/approve-with-notes and annotate feedback sessions append `# Graph Feedback` when graphs were edited or annotated (`packages/shared/graph-feedback.ts`). **`plannotator annotate --gate` approve is silent allow** — dirty graphs are saved to disk first, but stdout carries no diff; re-read the sidecar files before implementing.
+
+**Topology guard:** use `isTopologyChange()` from `@plannotator/graph-model` before mutating nodes/edges/groups without another review.
 
 ## Plan Version History
 

@@ -48,6 +48,7 @@ import { handleImage, handleUpload, handleAgents, handleServerReady, handleDraft
 import { contentHash, deleteDraft } from "./draft";
 import { handleDoc, handleDocExists, handleObsidianVaults, handleObsidianFiles, handleObsidianDoc, handleFileBrowserFiles } from "./reference-handlers";
 import { handleFileBrowserFilesStream } from "./reference-watch";
+import { handleGraphRead, handleGraphSave } from "./graph-files";
 import { warmFileListCache } from "@plannotator/shared/resolve-file";
 import { createEditorAnnotationHandler } from "./editor-annotations";
 import { createExternalAnnotationHandler } from "./external-annotations";
@@ -345,6 +346,15 @@ export async function startPlannotatorServer(
           // API: Serve images (local paths or temp uploads)
           if (url.pathname === "/api/image") {
             return handleImage(req);
+          }
+
+          // API: Serve graph sidecar JSON from the project root
+          if (url.pathname === "/api/graph" && req.method === "GET") {
+            return handleGraphRead(req, { rootPath: process.cwd() });
+          }
+
+          if (url.pathname === "/api/graph/save" && req.method === "POST") {
+            return handleGraphSave(req, { rootPath: process.cwd() });
           }
 
           // API: Upload image -> save to temp -> return path

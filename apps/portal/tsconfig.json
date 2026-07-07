@@ -21,6 +21,8 @@
     "paths": {
       "@/*": ["./*"],
       "@plannotator/ui/*": ["../../packages/ui/*"],
+      "@plannotator/graph-editor": ["../../packages/graph-editor/index.ts"],
+      "@plannotator/graph-editor/*": ["../../packages/graph-editor/*"],
       "@plannotator/editor": ["../../packages/editor/App.tsx"],
       "@plannotator/editor/*": ["../../packages/editor/*"]
     },

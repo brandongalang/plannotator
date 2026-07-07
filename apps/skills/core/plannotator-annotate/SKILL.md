@@ -21,4 +21,6 @@ Behavior:
 3. If annotations are returned, address them directly.
 4. If the session closes without feedback, say so briefly and continue.
 
+For architecture or topology plans, read the `plannotator-graphs` skill: save graphs under `.plannotator/graphs/` and reference them with ` ```graph` fences in the plan markdown.
+
 Do not ask the user to paste a shell command into the chat. Run the command yourself.

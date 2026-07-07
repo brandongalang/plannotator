@@ -20,6 +20,8 @@ import {
 	handleDraftRequest,
 	handleFavicon,
 	handleImageRequest,
+	handleGraphRequest,
+	handleGraphSaveRequest,
 	readDraftGenerationFromBody,
 	readDraftGenerationFromUrl,
 	handleSaveNotesRequest,
@@ -379,6 +381,10 @@ export async function startAnnotateServer(options: {
 			}
 		} else if (url.pathname === "/api/image") {
 			handleImageRequest(res, url);
+		} else if (url.pathname === "/api/graph" && req.method === "GET") {
+			handleGraphRequest(res, url, options.agentCwd ?? process.cwd());
+		} else if (url.pathname === "/api/graph/save" && req.method === "POST") {
+			await handleGraphSaveRequest(req, res, options.agentCwd ?? process.cwd());
 		} else if (htmlAssets.handle(res, url)) {
 			return;
 		} else if (url.pathname === "/api/upload" && req.method === "POST") {

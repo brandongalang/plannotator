@@ -49,6 +49,18 @@ interface DirectEditsPanelItem {
   onDiscard?: () => void;
 }
 
+interface GraphPanelAnnotation {
+  id: string;
+  nodeLabel: string;
+  text: string;
+}
+
+interface DirtyGraphPanelItem {
+  path: string;
+  title: string;
+  editCount: number;
+}
+
 interface PanelProps {
   isOpen: boolean;
   annotations: Annotation[];
@@ -65,6 +77,9 @@ interface PanelProps {
   width?: number | string;
   editorAnnotations?: EditorAnnotation[];
   onDeleteEditorAnnotation?: (id: string) => void;
+  graphAnnotations?: GraphPanelAnnotation[];
+  dirtyGraphs?: DirtyGraphPanelItem[];
+  onDeleteGraphAnnotation?: (id: string) => void;
   onClose?: () => void;
   onQuickCopy?: () => Promise<void>;
   onShare?: () => void;
@@ -91,6 +106,9 @@ export const AnnotationPanel: React.FC<PanelProps> = ({
   width,
   editorAnnotations,
   onDeleteEditorAnnotation,
+  graphAnnotations = [],
+  dirtyGraphs = [],
+  onDeleteGraphAnnotation,
   onClose,
   onQuickCopy,
   onShare,
@@ -107,7 +125,7 @@ export const AnnotationPanel: React.FC<PanelProps> = ({
     ...sortedAnnotations.map(annotation => ({ kind: 'plan' as const, ts: annotation.createdA, annotation })),
     ...sortedCodeAnnotations.map(annotation => ({ kind: 'code' as const, ts: annotation.createdAt, annotation })),
   ].sort((a, b) => a.ts - b.ts);
-  const totalCount = annotations.length + codeAnnotations.length + (editorAnnotations?.length ?? 0);
+  const totalCount = annotations.length + codeAnnotations.length + (editorAnnotations?.length ?? 0) + graphAnnotations.length + dirtyGraphs.length;
 
   // Scroll selected annotation card into view
   useEffect(() => {
@@ -173,7 +191,7 @@ export const AnnotationPanel: React.FC<PanelProps> = ({
           <DirectEditsCard key={item.id} {...item} />
         ))}
         {totalCount === 0 ? (
-          (!directEdits || directEdits.length === 0) && (
+          (!directEdits || directEdits.length === 0) && dirtyGraphs.length === 0 && (
             <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
               <p className="text-xs text-muted-foreground/60">
                 No annotations yet
@@ -223,6 +241,33 @@ export const AnnotationPanel: React.FC<PanelProps> = ({
                     annotation={ann}
                     onDelete={() => onDeleteEditorAnnotation?.(ann.id)}
                   />
+                ))}
+              </>
+            )}
+            {(graphAnnotations.length > 0 || dirtyGraphs.length > 0) && (
+              <>
+                <div className="flex items-center gap-2 pt-2 pb-1">
+                  <div className="flex-1 border-t border-border/30" />
+                  <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/60">Graphs</span>
+                  <div className="flex-1 border-t border-border/30" />
+                </div>
+                {dirtyGraphs.map((graph) => (
+                  <div key={graph.path} className="rounded-lg bg-surface-1/40 px-3 py-2 text-xs ring-1 ring-border/40">
+                    <div className="font-medium text-primary">Graph edits</div>
+                    <div className="mt-1 truncate text-[11px] text-muted-foreground" title={graph.path}>{graph.title} · {graph.editCount} pending edit{graph.editCount === 1 ? '' : 's'}</div>
+                  </div>
+                ))}
+                {graphAnnotations.map((annotation) => (
+                  <div key={annotation.id} className="group rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-surface-1/50">
+                    <div className="mb-1 flex items-center gap-1.5">
+                      <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">Graph</span>
+                      <span className="truncate text-[11px] text-muted-foreground">{annotation.nodeLabel}</span>
+                      <button type="button" onClick={() => onDeleteGraphAnnotation?.(annotation.id)} className="ml-auto rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100" title="Delete graph annotation">
+                        <TrashCardIcon />
+                      </button>
+                    </div>
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/90">{annotation.text}</p>
+                  </div>
                 ))}
               </>
             )}

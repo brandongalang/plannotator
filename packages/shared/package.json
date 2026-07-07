@@ -8,6 +8,7 @@
     "./crypto": "./crypto.ts",
     "./diff-paths": "./diff-paths.ts",
     "./feedback-templates": "./feedback-templates.ts",
+    "./graph-feedback": "./graph-feedback.ts",
     "./jj-core": "./jj-core.ts",
     "./review-core": "./review-core.ts",
     "./commit-history": "./commit-history.ts",
@@ -63,6 +64,7 @@
     "./commit-avatars": "./commit-avatars.ts"
   },
   "dependencies": {
+    "@plannotator/graph-model": "workspace:*",
     "@joplin/turndown-plugin-gfm": "^1.0.64",
     "parse5": "^7.3.0",
     "turndown": "^7.2.4"

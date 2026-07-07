@@ -1,0 +1,21 @@
+{
+  "name": "@plannotator/graph-editor",
+  "version": "0.0.1",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./index.ts",
+    "./GraphBlock": "./GraphBlock.tsx",
+    "./useGraphReview": "./useGraphReview.ts",
+    "./types": "./types.ts"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^1",
+    "@plannotator/graph-model": "workspace:*",
+    "@plannotator/shared": "workspace:*",
+    "@plannotator/ui": "workspace:*",
+    "@xyflow/react": "^12",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  }
+}
