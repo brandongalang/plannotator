@@ -17,7 +17,7 @@ import type { Origin } from "@plannotator/shared/agents";
 import { handleImage, handleUpload, handleServerReady, handleDraftSave, handleDraftLoad, handleDraftDelete, handleFavicon, handleSaveNotes, readDraftGenerationFromBody, readDraftGenerationFromUrl } from "./shared-handlers";
 import { handleDoc, handleDocExists, handleFileBrowserFiles, handleObsidianVaults, handleObsidianFiles, handleObsidianDoc } from "./reference-handlers";
 import { handleFileBrowserFilesStream } from "./reference-watch";
-import { handleGraphRead } from "./graph-files";
+import { handleGraphRead, handleGraphSave } from "./graph-files";
 import { resolveUserPath, warmFileListCache } from "@plannotator/shared/resolve-file";
 import { contentHash, deleteDraft } from "./draft";
 import { disabledSourceSave, type SourceSaveRequest } from "@plannotator/shared/source-save";
@@ -398,6 +398,10 @@ export async function startAnnotateServer(
           // API: Serve graph sidecar JSON from the annotate root
           if (url.pathname === "/api/graph" && req.method === "GET") {
             return handleGraphRead(req, { rootPath: agentCwd ?? process.cwd() });
+          }
+
+          if (url.pathname === "/api/graph/save" && req.method === "POST") {
+            return handleGraphSave(req, { rootPath: agentCwd ?? process.cwd() });
           }
 
           const htmlAssetResponse = await htmlAssets.handle(req, url);

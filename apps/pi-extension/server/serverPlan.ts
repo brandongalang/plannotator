@@ -22,6 +22,7 @@ import {
 	handleDraftRequest,
 	handleFavicon,
 	handleGraphRequest,
+	handleGraphSaveRequest,
 	handleImageRequest,
 	readDraftGenerationFromBody,
 	handleSaveNotesRequest,
@@ -268,6 +269,8 @@ export async function startPlanReviewServer(options: {
 			handleImageRequest(res, url);
 		} else if (url.pathname === "/api/graph" && req.method === "GET") {
 			handleGraphRequest(res, url, process.cwd());
+		} else if (url.pathname === "/api/graph/save" && req.method === "POST") {
+			await handleGraphSaveRequest(req, res, process.cwd());
 		} else if (url.pathname === "/api/upload" && req.method === "POST") {
 			await handleUploadRequest(req, res);
 		} else if (url.pathname === "/api/draft") {

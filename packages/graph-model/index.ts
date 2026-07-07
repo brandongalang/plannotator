@@ -11,5 +11,5 @@ export type {
 } from "./types.ts";
 export { GraphValidationError, parseGraph } from "./parse.ts";
 export { serializeGraph } from "./serialize.ts";
-export { diffGraphs, formatGraphDiffMarkdown, isTopologyChange } from "./diff.ts";
+export { countDiffTouches, diffGraphs, formatGraphDiffMarkdown, isTopologyChange } from "./diff.ts";
 export { parseGraphFence } from "./fence.ts";

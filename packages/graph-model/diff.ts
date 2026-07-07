@@ -23,6 +23,20 @@ export function diffGraphs(base: Graph, next: Graph): GraphDiff {
   };
 }
 
+/** Count individual add/remove/change entries in a graph diff. */
+export function countDiffTouches(diff: GraphDiff): number {
+  return (
+    diff.addedNodes.length +
+    diff.removedNodes.length +
+    diff.changedNodes.length +
+    diff.addedEdges.length +
+    diff.removedEdges.length +
+    diff.changedEdges.length +
+    diff.addedGroups.length +
+    diff.removedGroups.length
+  );
+}
+
 /** Return true when a diff changes graph topology rather than display-only or descriptive fields. */
 export function isTopologyChange(diff: GraphDiff): boolean {
   if (

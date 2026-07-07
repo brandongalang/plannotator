@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { GraphValidationError, parseGraphFence, type Graph } from '@plannotator/graph-model';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GraphValidationError, parseGraph, parseGraphFence, type Graph } from '@plannotator/graph-model';
 import type { Block } from '@plannotator/ui/types';
 import { GraphCanvas } from './GraphCanvas';
+import { GraphEditorOverlay, type GraphConflictState } from './GraphEditorOverlay';
+import type { GraphReview } from './useGraphReview';
 
 type GraphBlockProps = {
   readonly block: Block;
   readonly projectRoot: string | null;
+  readonly graphReview: GraphReview;
 };
 
 type GraphReadState =
@@ -23,15 +25,34 @@ type GraphReadResponse = {
   readonly error?: string;
 };
 
-const GraphBlockImpl: React.FC<GraphBlockProps> = ({ block, projectRoot }) => {
+const GraphBlockImpl: React.FC<GraphBlockProps> = ({ block, projectRoot, graphReview }) => {
   const parsedFence = useMemo(() => parseGraphFence(block.content), [block.content]);
   const [state, setState] = useState<GraphReadState>({ status: 'idle' });
   const [showSource, setShowSource] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [conflict, setConflict] = useState<GraphConflictState | null>(null);
+  const graphsRef = useRef(graphReview.graphs);
+  graphsRef.current = graphReview.graphs;
+
+  const fetchGraph = useCallback(async (path: string, signal?: AbortSignal): Promise<GraphReadResponse> => {
+    const response = await fetch(`/api/graph?path=${encodeURIComponent(path)}`, { signal });
+    const body = await response.json();
+    if (!isGraphReadResponse(body)) {
+      throw new GraphValidationError('Graph response was malformed', path);
+    }
+    if (!response.ok) {
+      throw new GraphValidationError(body.error ?? `Graph request failed with ${response.status}`, body.path ?? path);
+    }
+    if (!body.graph || typeof body.text !== 'string' || typeof body.hash !== 'string') {
+      throw new GraphValidationError('Graph response was missing graph data', body.path ?? path);
+    }
+    return body;
+  }, []);
 
   useEffect(() => {
     setShowSource(false);
-    setIsExpanded(false);
+    setIsEditing(false);
+    setConflict(null);
   }, [block.content]);
 
   useEffect(() => {
@@ -43,19 +64,11 @@ const GraphBlockImpl: React.FC<GraphBlockProps> = ({ block, projectRoot }) => {
     const controller = new AbortController();
     setState({ status: 'loading', path: parsedFence.path });
 
-    fetch(`/api/graph?path=${encodeURIComponent(parsedFence.path)}`, { signal: controller.signal })
-      .then(async (response) => {
-        const body = (await response.json()) as GraphReadResponse;
-        if (!response.ok) {
-          throw new GraphValidationError(body.error ?? `Graph request failed with ${response.status}`, body.path ?? parsedFence.path);
-        }
-        if (!body.graph || typeof body.text !== 'string' || typeof body.hash !== 'string') {
-          throw new GraphValidationError('Graph response was missing graph data', body.path ?? parsedFence.path);
-        }
-        return { graph: body.graph, text: body.text, hash: body.hash, path: body.path ?? parsedFence.path };
-      })
+    fetchGraph(parsedFence.path, controller.signal)
       .then((result) => {
-        setState({ status: 'ready', ...result });
+        if (!result.graph || !result.text || !result.hash) return;
+        setState({ status: 'ready', graph: result.graph, text: result.text, hash: result.hash, path: result.path ?? parsedFence.path });
+        graphReview.registerGraph(result.path ?? parsedFence.path, result.graph, result.hash);
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
@@ -65,121 +78,146 @@ const GraphBlockImpl: React.FC<GraphBlockProps> = ({ block, projectRoot }) => {
       });
 
     return () => controller.abort();
-  }, [block.content, parsedFence]);
+  }, [block.content, fetchGraph, graphReview.registerGraph, parsedFence]);
 
   useEffect(() => {
-    if (!isExpanded) return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsExpanded(false);
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isExpanded]);
+    if ('error' in parsedFence || !projectRoot) return undefined;
+    const dirPath = `${projectRoot.replace(/\/$/, '')}/.plannotator/graphs`;
+    return graphReview.watchGraphDirectory(dirPath, () => {
+      const reviewState = graphsRef.current.get(parsedFence.path);
+      void fetchGraph(parsedFence.path)
+        .then((result) => {
+          if (!result.graph || !result.text || !result.hash) return;
+          if (reviewState?.dirty) {
+            setConflict({ path: parsedFence.path, message: 'The file changed on disk while you were editing.', currentText: result.text, currentHash: result.hash });
+            return;
+          }
+          setState({ status: 'ready', graph: result.graph, text: result.text, hash: result.hash, path: result.path ?? parsedFence.path });
+          graphReview.acceptDiskGraph(result.path ?? parsedFence.path, result.graph, result.hash);
+        })
+        .catch(() => undefined);
+    });
+  }, [fetchGraph, graphReview.acceptDiskGraph, graphReview.watchGraphDirectory, parsedFence, projectRoot]);
 
   if (state.status === 'error') {
     return <GraphErrorCard title="Graph Error" message={state.message} path={state.path} detail={state.detail} />;
   }
 
-  const graphTitle = state.status === 'ready' ? state.graph.title : 'Graph';
-  const controls = (
-    <div className={`absolute top-2 right-2 flex flex-col gap-1 items-center z-10 ${isExpanded ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 transition-opacity'}`}>
-      <button
-        onClick={() => setShowSource(!showSource)}
-        className="p-1.5 rounded-md bg-muted/85 hover:bg-muted text-muted-foreground hover:text-foreground"
-        title={showSource ? 'Show diagram' : 'Show source'}
-        aria-label={showSource ? 'Show diagram' : 'Show source'}
-      >
-        {showSource ? (
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-        ) : (
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-          </svg>
-        )}
-      </button>
-
-      {!showSource && state.status === 'ready' ? (
-        <button
-          onClick={() => setIsExpanded(!isExpanded)}
-          className="rounded-md bg-muted/85 px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-          title={isExpanded ? 'Exit expanded view' : 'Edit graph'}
-          aria-label={isExpanded ? 'Exit expanded view' : 'Edit graph'}
-        >
-          {isExpanded ? 'Close' : 'Edit graph'}
-        </button>
-      ) : null}
-    </div>
-  );
-
+  const path = state.status === 'ready' ? state.path : 'error' in parsedFence ? '' : parsedFence.path;
+  const reviewState = graphReview.graphs.get(path);
+  const graph = reviewState?.current ?? (state.status === 'ready' ? state.graph : undefined);
+  const graphTitle = graph?.title ?? 'Graph';
   const sourceText = state.status === 'ready' ? state.text : block.content;
+
   const inlineSource = (
-    <pre className="rounded-lg text-[13px] overflow-x-auto bg-muted/50 border border-border/30 p-4">
+    <pre className="overflow-x-auto rounded-lg border border-border/30 bg-muted/50 p-4 text-[13px]">
       <code className="hljs font-mono language-json">{sourceText}</code>
     </pre>
   );
 
-  const diagramBody = state.status === 'ready' ? (
+  const diagramBody = graph ? (
     <GraphCanvas
-      graph={state.graph}
-      className={`rounded-xl bg-muted/30 border border-border/30 overflow-hidden ${isExpanded ? 'h-full min-h-0' : 'h-[min(65vh,36rem)] min-h-[20rem]'}`}
+      graph={graph}
+      className="h-[min(65vh,36rem)] min-h-[20rem] overflow-hidden rounded-xl border border-border/30 bg-muted/30"
     />
   ) : (
     <GraphLoadingSkeleton path={state.status === 'loading' ? state.path : undefined} />
   );
 
+  const handleReloadTheirs = (text: string, hash: string) => {
+    try {
+      const theirs = parseGraph(text);
+      graphReview.reloadDiskGraph(path, theirs, hash);
+      setState({ status: 'ready', path, graph: theirs, text, hash });
+      setConflict(null);
+    } catch (cause: unknown) {
+      const message = cause instanceof Error ? cause.message : 'Failed to parse graph from disk';
+      setConflict({ path, message });
+    }
+  };
+
+  const handleOverwriteMine = (baseHash: string) => {
+    void graphReview.save(path, { baseHash }).then((result) => {
+      if (result.ok) {
+        setConflict(null);
+      } else if (result.code === 'conflict') {
+        setConflict({ path, message: result.message, currentText: result.currentText, currentHash: result.currentHash });
+      } else {
+        setConflict({ path, message: result.message });
+      }
+    });
+  };
+
   return (
     <>
-      <div className="my-5 group relative" data-block-id={block.id} data-graph-root={projectRoot ?? undefined}>
-        {!isExpanded ? controls : null}
-        {showSource ? inlineSource : !isExpanded ? diagramBody : <div className="rounded-xl border border-border/30 bg-muted/10 h-[min(65vh,36rem)] min-h-[20rem]" />}
+      <div className="my-5 overflow-hidden rounded-xl border border-border/40 bg-muted/20" data-block-id={block.id} data-graph-root={projectRoot ?? undefined}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/35 bg-card/65 px-3 py-2">
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold text-foreground">{graphTitle}</div>
+            <div className="truncate font-mono text-[11px] text-muted-foreground">{path}</div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowSource(!showSource)}
+              className="rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              title={showSource ? 'Show diagram' : 'Show JSON source'}
+              aria-label={showSource ? 'Show diagram' : 'Show source'}
+            >
+              {showSource ? 'Show diagram' : '{ } Source'}
+            </button>
+            {!showSource && state.status === 'ready' ? (
+              <button
+                onClick={() => setIsEditing(true)}
+                className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                title="Edit graph"
+                aria-label="Edit graph"
+              >
+                Edit graph
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {conflict ? (
+          <div className="m-3 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+            The file changed on disk while you were editing.
+          </div>
+        ) : null}
+        <div className="p-3">
+          {showSource ? inlineSource : diagramBody}
+        </div>
       </div>
 
-      {!showSource && state.status === 'ready' && isExpanded && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] bg-background/90 backdrop-blur-sm p-4 md:p-6">
-          <div className="mx-auto flex h-full max-w-[min(96vw,110rem)] flex-col gap-3">
-            <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
-              <span className="truncate">{graphTitle}</span>
-              <button
-                onClick={() => setIsExpanded(false)}
-                className="rounded-md border border-border/60 bg-card/70 px-2.5 py-1.5 text-foreground hover:bg-card"
-              >
-                Close
-              </button>
-            </div>
-            <div className="group relative flex-1 min-h-0">
-              {controls}
-              {diagramBody}
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+      {!showSource && state.status === 'ready' && isEditing ? (
+        <GraphEditorOverlay
+          path={state.path}
+          graphReview={graphReview}
+          onClose={() => setIsEditing(false)}
+          conflict={conflict}
+          onClearConflict={() => setConflict(null)}
+          onReloadTheirs={handleReloadTheirs}
+          onOverwriteMine={handleOverwriteMine}
+          onSaveConflict={setConflict}
+        />
+      ) : null}
     </>
   );
 };
 
+function isGraphReadResponse(value: unknown): value is GraphReadResponse {
+  return Boolean(value) && typeof value === 'object';
+}
+
 function GraphLoadingSkeleton({ path }: { readonly path?: string }) {
   return (
-    <div className="rounded-xl border border-border/30 bg-muted/20 p-4 h-[min(65vh,36rem)] min-h-[20rem]">
+    <div className="h-[min(65vh,36rem)] min-h-[20rem] rounded-xl border border-border/30 bg-muted/20 p-4">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="h-4 w-44 animate-pulse rounded bg-muted" />
         {path ? <span className="truncate text-xs text-muted-foreground">{path}</span> : null}
       </div>
       <div className="grid h-[calc(100%-2rem)] grid-cols-3 gap-4">
-        <div className="rounded-xl bg-muted/60 animate-pulse" />
-        <div className="rounded-xl bg-muted/40 animate-pulse" />
-        <div className="rounded-xl bg-muted/60 animate-pulse" />
+        <div className="animate-pulse rounded-xl bg-muted/60" />
+        <div className="animate-pulse rounded-xl bg-muted/40" />
+        <div className="animate-pulse rounded-xl bg-muted/60" />
       </div>
     </div>
   );
@@ -187,19 +225,16 @@ function GraphLoadingSkeleton({ path }: { readonly path?: string }) {
 
 function GraphErrorCard({ title, message, path, detail }: { readonly title: string; readonly message: string; readonly path?: string; readonly detail?: string }) {
   return (
-    <div className="my-5 rounded-lg border border-border/50 bg-muted/20 overflow-hidden">
-      <div className="px-3 py-2 bg-muted/30 border-b border-border/40 flex items-center gap-2">
-        <svg className="w-4 h-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-        </svg>
-        <span className="text-xs text-foreground font-medium">{title}</span>
+    <div className="my-5 overflow-hidden rounded-lg border border-border/50 bg-muted/20">
+      <div className="flex items-center gap-2 border-b border-border/40 bg-muted/30 px-3 py-2">
+        <span className="text-xs font-medium text-foreground">{title}</span>
       </div>
       <div className="space-y-2 p-3 text-xs text-muted-foreground">
         <p>{message}</p>
         {path ? <p className="font-mono">{path}</p> : null}
       </div>
       {detail ? (
-        <pre className="p-3 text-xs text-muted-foreground bg-muted/30 border-t border-border/30 overflow-x-auto">
+        <pre className="overflow-x-auto border-t border-border/30 bg-muted/30 p-3 text-xs text-muted-foreground">
           <code>{detail}</code>
         </pre>
       ) : null}
@@ -209,5 +244,5 @@ function GraphErrorCard({ title, message, path, detail }: { readonly title: stri
 
 export const GraphBlock = React.memo(
   GraphBlockImpl,
-  (prev, next) => prev.block.id === next.block.id && prev.block.content === next.block.content && prev.projectRoot === next.projectRoot,
+  (prev, next) => prev.block.id === next.block.id && prev.block.content === next.block.content && prev.projectRoot === next.projectRoot && prev.graphReview === next.graphReview,
 );

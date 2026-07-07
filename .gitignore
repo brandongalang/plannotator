@@ -62,3 +62,9 @@ plannotator-local
 
 # Local Pi state/memory (not upstream)
 /.pi/
+
+# beads — local planning (machine-specific; do not commit)
+.beads/
+
+# Local graph editor smoke screenshots
+smoke-*.png

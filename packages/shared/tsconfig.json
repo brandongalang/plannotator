@@ -9,7 +9,11 @@
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "moduleDetection": "force",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@plannotator/graph-model": ["../graph-model/index.ts"],
+      "@plannotator/graph-model/*": ["../graph-model/*"]
+    }
   },
   "exclude": ["**/*.test.ts"]
 }

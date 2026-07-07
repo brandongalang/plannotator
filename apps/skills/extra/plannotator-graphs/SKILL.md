@@ -30,7 +30,8 @@ export type GraphDirection = "TB" | "LR";
 export interface GraphNode {
   id: string;            // stable; never regenerated on edit
   label: string;
-  kind: string;          // "service" | "store" | "queue" | "external" | "boundary" | "decision" | `custom:${string}`
+  kind: string;          // activity: service | process | queue | manual | document
+                         // store: store | boundary: external | terminator | decision: decision | custom:*
   group?: string;        // references groups[].id
   notes?: string;
   meta?: Record<string, unknown>;
@@ -66,6 +67,19 @@ export interface GraphDiff {
 
 Stable-ID rule: edit existing node, edge, and group fields in place. Never regenerate ids just because a label changes or the graph is reworked.
 
+## Shape vocabulary (MECE)
+
+One shape language for system diagrams and process flows. Shape + color convey category; labels carry specifics.
+
+| Shape | Palette label | Primary kinds | Silhouette |
+| --- | --- | --- | --- |
+| Activity | Activity | `service`, `process`, `queue`, `manual`, `document` | rounded rect |
+| Store | Store | `store` | cylinder |
+| Boundary | Boundary | `external`, `terminator` | stadium (pill) |
+| Decision | Decision | `decision` | diamond |
+
+Prefer `service` for generic activities. Use `process`, `queue`, `manual`, or `document` when the agent needs a distinct color or downstream analytics — they render as Activity rects. Do not invent separate palette shapes for document/manual/process; the node label names the step.
+
 ## Example graph
 
 Save JSON like this at `.plannotator/graphs/checkout-platform.json` and reference it with a graph fence.
@@ -80,7 +94,7 @@ Save JSON like this at `.plannotator/graphs/checkout-platform.json` and referenc
     {
       "id": "web-app",
       "label": "Web App",
-      "kind": "boundary",
+      "kind": "external",
       "group": "frontend",
       "notes": "Customer-facing checkout entry point."
     },

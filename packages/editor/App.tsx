@@ -2,9 +2,10 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallba
 import { toast, Toaster } from 'sonner';
 import { type Origin, getAgentName } from '@plannotator/shared/agents';
 import { annotateFileFeedback, annotateMessageFeedback } from '@plannotator/shared/feedback-templates';
+import { graphFeedback } from '@plannotator/shared/graph-feedback';
 import { parseMarkdownToBlocks, exportAnnotations, exportLinkedDocAnnotations, exportEditorAnnotations, exportCodeFileAnnotations, exportMessageAnnotations, extractFrontmatter, wrapFeedbackForAgent, Frontmatter, type LinkedDocAnnotationEntry, type MessageAnnotationEntry } from '@plannotator/ui/utils/parser';
 import { Viewer, ViewerHandle } from '@plannotator/ui/components/Viewer';
-import { GraphBlock } from '@plannotator/graph-editor';
+import { GraphBlock, useGraphReview } from '@plannotator/graph-editor';
 import { HtmlViewer } from '@plannotator/ui/components/html-viewer';
 import { MarkdownEditor, type MarkdownEditorHandle } from '@plannotator/ui/components/MarkdownEditor';
 import { AnnotationPanel } from '@plannotator/ui/components/AnnotationPanel';
@@ -145,6 +146,10 @@ import { fetchSourceDocumentSnapshot, probeSourceSave } from './sourceDocumentCl
 import { reconcileSourceDocuments, type SourceDocumentReconcileEvent } from './sourceDocumentReconciliation';
 import { dirnameBrowserPath, normalizeBrowserPath, pathIsInsideDir } from './sourceDocumentPaths';
 import { pickRestoredSingleFileDraftToDisplay } from './draftRestoreSelection';
+import {
+  saveDirtyGraphsBeforeSubmit as persistDirtyGraphsBeforeSubmit,
+  runAnnotateApprove,
+} from './annotateApproveFlow';
 
 type NoteAutoSaveResults = {
   obsidian?: boolean;
@@ -1133,6 +1138,17 @@ const App: React.FC = () => {
   const activeSection = useActiveSection(containerRef, headingCount, scrollViewport);
 
   const { editorAnnotations, deleteEditorAnnotation } = useEditorAnnotations();
+  const graphReview = useGraphReview();
+
+  useEffect(() => {
+    if (!graphReview.hasDirtyGraphs) return undefined;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [graphReview.hasDirtyGraphs]);
+
   const { externalAnnotations, updateExternalAnnotation, deleteExternalAnnotation } = useExternalAnnotations<Annotation>({ enabled: isApiMode && !goalSetupMode });
 
   // Drive DOM highlights for SSE-delivered external annotations. Disabled
@@ -1172,10 +1188,12 @@ const App: React.FC = () => {
   const messageMultiSelectMode = annotateSource === 'message' && recentMessages.length > 1;
   const hasAnyAnnotations = useMemo(
     () => messageMultiSelectMode
-      ? messageFeedbackAnnotationCount > 0 || editorAnnotations.length > 0
+      ? messageFeedbackAnnotationCount > 0 || editorAnnotations.length > 0 || graphReview.graphAnnotationCount > 0 || graphReview.graphEditCount > 0
       : allAnnotations.length > 0
         || codeAnnotations.length > 0
         || editorAnnotations.length > 0
+        || graphReview.graphAnnotationCount > 0
+        || graphReview.graphEditCount > 0
         || linkedDocHook.docAnnotationCount > 0
         || globalAttachments.length > 0,
     [
@@ -1184,15 +1202,19 @@ const App: React.FC = () => {
       allAnnotations.length,
       codeAnnotations.length,
       editorAnnotations.length,
+      graphReview.graphAnnotationCount,
+      graphReview.graphEditCount,
       linkedDocHook.docAnnotationCount,
       globalAttachments.length,
     ],
   );
   const feedbackAnnotationCount = messageMultiSelectMode
-    ? messageFeedbackAnnotationCount + editorAnnotations.length
+    ? messageFeedbackAnnotationCount + editorAnnotations.length + graphReview.graphAnnotationCount + graphReview.graphEditCount
     : allAnnotations.length +
       codeAnnotations.length +
       editorAnnotations.length +
+      graphReview.graphAnnotationCount +
+      graphReview.graphEditCount +
       linkedDocHook.docAnnotationCount +
       globalAttachments.length;
 
@@ -1202,10 +1224,12 @@ const App: React.FC = () => {
       if (editorAnnotations.length > 0) {
         output += `\n\n${exportEditorAnnotations(editorAnnotations)}`;
       }
+      const graphText = graphFeedback(graphReview.getGraphFeedbackItems());
+      if (graphText) output += `\n\n${graphText}`;
       return output;
     }
     return '';
-  }, [messageMultiSelectMode, buildMessageAnnotationEntries, editorAnnotations]);
+  }, [messageMultiSelectMode, buildMessageAnnotationEntries, editorAnnotations, graphReview]);
 
   const annotationsOutput = useMemo(() => {
     const docAnnotations = linkedDocHook.getDocAnnotations();
@@ -1215,8 +1239,9 @@ const App: React.FC = () => {
     const hasPlanAnnotations = allAnnotations.length > 0 || globalAttachments.length > 0;
     const hasEditorAnnotations = editorAnnotations.length > 0;
     const hasCodeAnnotations = codeAnnotations.length > 0;
+    const hasGraphFeedback = graphReview.graphAnnotationCount > 0 || graphReview.graphEditCount > 0;
 
-    if (!hasPlanAnnotations && !hasDocAnnotations && !hasEditorAnnotations && !hasCodeAnnotations) {
+    if (!hasPlanAnnotations && !hasDocAnnotations && !hasEditorAnnotations && !hasCodeAnnotations && !hasGraphFeedback) {
       return 'User reviewed the document and has no feedback.';
     }
 
@@ -1253,8 +1278,13 @@ const App: React.FC = () => {
       output += exportCodeFileAnnotations(codeAnnotations);
     }
 
+    if (hasGraphFeedback) {
+      const graphText = graphFeedback(graphReview.getGraphFeedbackItems());
+      if (graphText) output += `${output ? '\n\n' : ''}${graphText}`;
+    }
+
     return output;
-  }, [blocks, allAnnotations, globalAttachments, linkedDocHook.getDocAnnotations, editorAnnotations, codeAnnotations, sourceConverted, annotateSource, linkedDocHook.isActive, linkedDocHook.filepath]);
+  }, [blocks, allAnnotations, globalAttachments, linkedDocHook.getDocAnnotations, editorAnnotations, codeAnnotations, graphReview, sourceConverted, annotateSource, linkedDocHook.isActive, linkedDocHook.filepath]);
 
   // Code-file comments are intentionally not serialized into share URLs in v1.
   // Hide share entry points once they exist so we do not silently drop feedback.
@@ -1897,6 +1927,11 @@ const App: React.FC = () => {
   const hasSavedFileChanges = savedFileChanges.length > 0;
   const hasFeedbackContent = hasAnyAnnotations || hasDirectEdits || hasSavedFileChanges;
   const feedbackLoss = feedbackLossDescription(feedbackAnnotationCount, hasDirectEdits);
+  // Approve saves graph revisions to disk (handleAnnotateApprove) — they are
+  // not "lost", only their feedback is unsent. Split them out of the loss copy.
+  const nonGraphLossCount = feedbackAnnotationCount - graphReview.graphEditCount;
+  const hasNonGraphLoss = nonGraphLossCount > 0 || hasDirectEdits;
+  const nonGraphFeedbackLoss = feedbackLossDescription(nonGraphLossCount, hasDirectEdits);
   const hasUnsentFeedback = feedbackAnnotationCount > 0 || hasDirectEdits;
   const hasOnlySavedFileChanges = hasSavedFileChanges && !hasUnsentFeedback;
   const savedFileChangesLabel = savedFileChanges.length === 1 ? 'saved file change' : 'saved file changes';
@@ -1953,6 +1988,10 @@ const App: React.FC = () => {
       buildSavedChangesSection(checkedSavedFileChanges),
     );
   }, [buildEditsSection, buildSavedChangesSection]);
+
+  const saveDirtyGraphsBeforeSubmit = useCallback(async (): Promise<boolean> => {
+    return persistDirtyGraphsBeforeSubmit(graphReview);
+  }, [graphReview]);
 
   const getCurrentFeedbackPayload = useCallback((checkedSavedFileChanges = savedFileChanges): string => {
     return composeFeedback(messageMultiSelectMode ? buildFullAnnotationsOutput() : annotationsOutput, checkedSavedFileChanges);
@@ -2580,14 +2619,15 @@ const App: React.FC = () => {
         (d) => d.annotations.length > 0 || d.globalAttachments.length > 0
       );
       const checkedSavedFileChanges = await validateSavedFileChangesBeforeSubmit();
-      if (checkedSavedFileChanges === null) {
+      if (checkedSavedFileChanges === null || !(await saveDirtyGraphsBeforeSubmit())) {
         setIsSubmitting(false);
         return;
       }
       const editsSection = buildEditsSection();
       const savedChangesSection = buildSavedChangesSection(checkedSavedFileChanges);
-      if (allAnnotations.length > 0 || codeAnnotations.length > 0 || globalAttachments.length > 0 || hasDocAnnotations || editorAnnotations.length > 0 || editsSection || savedChangesSection) {
-        body.feedback = getCurrentFeedbackPayload(checkedSavedFileChanges);
+      if (allAnnotations.length > 0 || codeAnnotations.length > 0 || globalAttachments.length > 0 || hasDocAnnotations || editorAnnotations.length > 0 || graphReview.graphAnnotationCount > 0 || graphReview.graphEditCount > 0 || editsSection || savedChangesSection) {
+        const feedback = getCurrentFeedbackPayload(checkedSavedFileChanges);
+        body.feedback = graphReview.graphEditCount > 0 ? `APPROVED WITH GRAPH REVISIONS — reconcile the plan/implementation with the edited graphs before proceeding.\n\n${feedback}` : feedback;
       }
 
       await fetch('/api/approve', {
@@ -2605,7 +2645,7 @@ const App: React.FC = () => {
     setIsSubmitting(true);
     try {
       const checkedSavedFileChanges = await validateSavedFileChangesBeforeSubmit();
-      if (checkedSavedFileChanges === null) {
+      if (checkedSavedFileChanges === null || !(await saveDirtyGraphsBeforeSubmit())) {
         setIsSubmitting(false);
         return;
       }
@@ -2635,7 +2675,7 @@ const App: React.FC = () => {
     try {
       snapshotActiveEditableDocument();
       const checkedSavedFileChanges = await validateSavedFileChangesBeforeSubmit();
-      if (checkedSavedFileChanges === null) {
+      if (checkedSavedFileChanges === null || !(await saveDirtyGraphsBeforeSubmit())) {
         setIsSubmitting(false);
         return;
       }
@@ -2688,19 +2728,29 @@ const App: React.FC = () => {
     }
   };
 
-  // Annotate gate-mode handler — approves the artifact without feedback
+  // Annotate gate-mode handler — approves the artifact without feedback.
+  // The annotate approve contract is "silent allow" across every harness
+  // (Claude Code Stop hooks must emit nothing, Pi notifies and returns), so
+  // feedback cannot ride along. Dirty graph edits are saved to disk first so
+  // the reviewer's work persists — same precedent as saved file changes: on
+  // disk, but the agent is not told.
   const handleAnnotateApprove = async () => {
-    setIsSubmitting(true);
-    try {
-      await fetch(withDraftGeneration('/api/approve'), { method: 'POST' });
-      setSubmitted('approved');
-    } catch {
-      setIsSubmitting(false);
-    }
+    await runAnnotateApprove({
+      graphReview,
+      approveUrl: withDraftGeneration('/api/approve'),
+      setIsSubmitting,
+      setSubmitted,
+    });
   };
 
   // Exit annotation session without sending feedback
   const handleAnnotateExit = useCallback(async () => {
+    if (graphReview.hasDirtyGraphs) {
+      const discard = window.confirm(
+        'You have unsaved graph changes that are not saved to disk. Exit anyway and discard them?',
+      );
+      if (!discard) return;
+    }
     setIsExiting(true);
     try {
       const res = await fetch(withDraftGeneration('/api/exit'), { method: 'POST' });
@@ -2712,7 +2762,7 @@ const App: React.FC = () => {
     } catch {
       setIsExiting(false);
     }
-  }, [withDraftGeneration]);
+  }, [graphReview.hasDirtyGraphs, withDraftGeneration]);
 
   const handleGoalSetupSubmit = useCallback(() => {
     goalSetupSurfaceRef.current?.submit();
@@ -4310,7 +4360,7 @@ const App: React.FC = () => {
                     checkboxOverrides={checkbox.overrides}
                     actionsLabelMode={actionsLabelMode}
                     onAskAI={canUseDocumentAskAI ? handleAskAI : undefined}
-                    renderGraphBlock={(block) => <GraphBlock block={block} projectRoot={projectRoot} />}
+                    renderGraphBlock={(block) => <GraphBlock block={block} projectRoot={projectRoot} graphReview={graphReview} />}
                   />
                 )}
               </div>
@@ -4342,6 +4392,9 @@ const App: React.FC = () => {
             width={`var(--rpanel-w, ${panelResize.width}px)`}
             editorAnnotations={editorAnnotations}
             onDeleteEditorAnnotation={deleteEditorAnnotation}
+            graphAnnotations={graphReview.getGraphAnnotations()}
+            dirtyGraphs={graphReview.getDirtyGraphSummaries()}
+            onDeleteGraphAnnotation={graphReview.removeAnnotation}
             onClose={() => setIsPanelOpen(false)}
             onQuickCopy={async () => {
               const output = getCurrentFeedbackPayload();
@@ -4538,7 +4591,9 @@ const App: React.FC = () => {
           message={
             hasOnlySavedFileChanges
               ? <>{savedFileChangesOnDiskMessage} The agent will not get that context if you {exitWarningAction === 'approve' ? 'approve' : 'close'}.</>
-              : <>You have {feedbackLoss} that will be lost if you {exitWarningAction === 'approve' ? 'approve' : 'close'}.{savedFileAwarenessMixedMessage}</>
+              : exitWarningAction === 'approve' && graphReview.graphEditCount > 0
+                ? <>{hasNonGraphLoss ? <>You have {nonGraphFeedbackLoss} that will be lost if you approve. </> : null}Your graph revisions will be saved to disk, but the agent won't be told about them.{savedFileAwarenessMixedMessage}</>
+                : <>You have {feedbackLoss} that will be lost if you {exitWarningAction === 'approve' ? 'approve' : 'close'}.{savedFileAwarenessMixedMessage}</>
           }
           subMessage={hasOnlySavedFileChanges ? 'To tell the agent what changed, use Send Feedback instead.' : 'To send this feedback, use Send Feedback instead.'}
           confirmText={exitWarningAction === 'approve' ? 'Approve Anyway' : 'Close Anyway'}

@@ -10,7 +10,7 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "fs";
-import { basename, dirname, join } from "path";
+import { basename, dirname, extname, join } from "path";
 import { isWithinProjectRoot, resolveUserPath } from "./resolve-file";
 import {
 	disabledSourceSave,
@@ -241,9 +241,10 @@ export function saveSourceFileAtomic(
 	filePath: string,
 	text: string,
 	baseHash: string,
-	options: { allowMissingBase?: boolean; missingBaseEol?: SourceFileEol; allowedRoot?: string } = {},
+	options: { allowMissingBase?: boolean; missingBaseEol?: SourceFileEol; allowedRoot?: string; allowedExtensions?: ReadonlySet<string> } = {},
 ): SourceSaveResponse {
-	if (!isSourceSaveFilePath(filePath)) {
+	const extensionAllowed = options.allowedExtensions?.has(extname(filePath).toLowerCase()) ?? isSourceSaveFilePath(filePath);
+	if (!extensionAllowed) {
 		return {
 			ok: false,
 			code: "not-writable",

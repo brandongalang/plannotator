@@ -4,6 +4,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { serializeGraph, type Graph } from "./generated/graph-model/index.js";
+import { hashSourceBytes } from "./generated/source-save-node.js";
 import {
   canStageFiles,
   getGitContext,
@@ -18,6 +20,14 @@ import {
   unstageFile,
 } from "./server";
 import { WorkspaceReviewSession } from "./generated/review-workspace.js";
+
+const PI_GRAPH: Graph = {
+  version: 1,
+  id: "plan-graph",
+  title: "Plan graph",
+  nodes: [{ id: "api", label: "API", kind: "service" }],
+  edges: [],
+};
 
 const tempDirs: string[] = [];
 const originalCwd = process.cwd();
@@ -1063,6 +1073,38 @@ describe("pi plan server file browser", () => {
       expect(graphPayload.path).toBe("graphs/plan.json");
 
       const traversalResponse = await fetch(`${server.url}/api/graph?path=${encodeURIComponent("../outside.json")}`);
+
+      const savedGraphText = serializeGraph({ ...PI_GRAPH, title: "Saved plan graph" });
+      const saveResponse = await fetch(`${server.url}/api/graph/save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: "graphs/plan.json", text: savedGraphText, baseHash: graphPayload.hash }),
+      });
+      expect(saveResponse.status).toBe(200);
+      const savePayload = await saveResponse.json() as { ok: boolean; hash: string };
+      expect(savePayload.ok).toBe(true);
+      expect(savePayload.hash).toStartWith("sha256:");
+      expect(readFileSync(join(repo, "graphs/plan.json"), "utf8")).toBe(savedGraphText);
+
+      writeFileSync(join(repo, "graphs/plan.json"), serializeGraph({ ...PI_GRAPH, title: "External plan graph" }));
+      const conflictResponse = await fetch(`${server.url}/api/graph/save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: "graphs/plan.json", text: savedGraphText, baseHash: savePayload.hash }),
+      });
+      expect(conflictResponse.status).toBe(409);
+      const conflictPayload = await conflictResponse.json() as { ok: boolean; code: string; currentText: string; currentHash: string };
+      expect(conflictPayload.ok).toBe(false);
+      expect(conflictPayload.code).toBe("conflict");
+      expect(conflictPayload.currentText).toContain("External plan graph");
+      expect(conflictPayload.currentHash).toBe(hashSourceBytes(Buffer.from(conflictPayload.currentText)));
+
+      const invalidSaveResponse = await fetch(`${server.url}/api/graph/save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: "graphs/plan.json", text: savedGraphText }),
+      });
+      expect(invalidSaveResponse.status).toBe(400);
       expect(traversalResponse.status).toBe(403);
     } finally {
       server.stop();

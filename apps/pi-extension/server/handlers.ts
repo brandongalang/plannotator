@@ -1,6 +1,6 @@
 /**
  * Shared request handlers reused across plan, review, and annotate servers.
- * handleImageRequest, handleUploadRequest, handleDraftRequest, handleFavicon, handleGraphRequest
+ * handleImageRequest, handleUploadRequest, handleDraftRequest, handleFavicon, handleGraphRequest, handleGraphSaveRequest
  */
 
 import { randomUUID } from "node:crypto";
@@ -14,6 +14,7 @@ import { saveDraft, loadDraft, deleteDraft, getDraftGeneration } from "../genera
 import { FAVICON_SVG } from "../generated/favicon.js";
 import { GraphValidationError, parseGraph } from "../generated/graph-model/parse.js";
 import { hashSourceBytes } from "../generated/source-save-node.js";
+import { saveGraphFile } from "../../../packages/server/graph-files.ts";
 
 import { json, parseBody, send, toWebRequest } from "./helpers";
 import {
@@ -330,4 +331,18 @@ export function handleGraphRequest(res: Res, url: URL, rootPath: string): void {
 
 		json(res, { error: "Failed to read graph file", path: requestedPath }, 500);
 	}
+}
+
+/** Save a validated graph JSON sidecar (POST /api/graph/save). Root-confined; mirrors packages/server/graph-files.ts. */
+export async function handleGraphSaveRequest(req: IncomingMessage, res: Res, rootPath: string): Promise<void> {
+	let body: unknown;
+	try {
+		body = await parseBody(req);
+	} catch {
+		json(res, { ok: false, code: "invalid-request", message: "Invalid JSON body." }, 400);
+		return;
+	}
+
+	const { status, body: responseBody } = saveGraphFile(body as { path?: unknown; text?: unknown; baseHash?: unknown }, rootPath);
+	json(res, responseBody, status);
 }
